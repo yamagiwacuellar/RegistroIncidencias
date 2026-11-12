@@ -13,13 +13,13 @@ import android.text.style.StyleSpan
 import android.graphics.Typeface
 import android.util.Log
 import android.view.inputmethod.EditorInfo
+import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.widget.doAfterTextChanged
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.snackbar.Snackbar
 import com.example.registroincidencias.databinding.ActivityMainBinding
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.sqrt
@@ -39,28 +39,17 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
 
     private lateinit var binding: ActivityMainBinding
 
-    /** Lista en memoria con las incidencias registradas en la sesion actual. */
-    private val incidencias = mutableListOf<Incidencia>()
-
-    /** Formato de hora usado para marcar cada incidencia. */
-    private val formatoHora = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault())
+    /**
+     * Contenedor del estado de la pantalla. Sobrevive a los cambios de
+     * configuracion, por lo que los datos siguen disponibles tras una rotacion.
+     */
+    private val viewModel: IncidenciaViewModel by viewModels()
 
     /** Gestor de sensores del sistema y acelerometro por defecto (null si el dispositivo no lo tiene). */
     private var sensorManager: SensorManager? = null
     private var acelerometro: Sensor? = null
     private var sensorLuz: Sensor? = null
     private var sensorProximidad: Sensor? = null
-
-    /** Prioridad elegida mediante la interaccion tactil (tarjetas), o null si aun no se elige. */
-    private var prioridadSeleccionada: String? = null
-
-    /** Modelo simple de datos de una incidencia. */
-    data class Incidencia(
-        val titulo: String,
-        val descripcion: String,
-        val prioridad: String,
-        val marcaTiempo: String
-    )
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -70,12 +59,17 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
 
         inicializarSensores()
 
-        // Estado inicial del mensaje de retroalimentacion.
-        binding.txtMensaje.text = getString(R.string.mensaje_inicial)
-        binding.txtPrioridadSeleccionada.text = getString(R.string.prioridad_no_seleccionada)
-        actualizarTarjetasPrioridad()
-
+        // La pantalla se dibuja a partir del estado que guarda el ViewModel,
+        // de modo que tras una rotacion se restaura tal como estaba.
+        binding.edtTitulo.setText(viewModel.titulo)
+        binding.edtDescripcion.setText(viewModel.descripcion)
+        mostrarPrioridadSeleccionada()
+        mostrarMensajeReporte()
         actualizarPantalla()
+
+        // Evento de escritura: cada cambio de texto actualiza el ViewModel.
+        binding.edtTitulo.doAfterTextChanged { viewModel.actualizarTitulo(it?.toString().orEmpty()) }
+        binding.edtDescripcion.doAfterTextChanged { viewModel.actualizarDescripcion(it?.toString().orEmpty()) }
 
         binding.btnRegistrar.setOnClickListener { registrarIncidencia() }
         binding.btnLimpiar.setOnClickListener { limpiarRegistro() }
@@ -96,12 +90,33 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         }
     }
 
-    /** Actualiza el estado de prioridad elegido y su retroalimentacion visible. */
+    /** Evento tactil: avisa al ViewModel y vuelve a dibujar la seleccion. */
     private fun seleccionarPrioridad(prioridad: String) {
-        prioridadSeleccionada = prioridad
-        binding.txtPrioridadSeleccionada.text = getString(R.string.prioridad_seleccionada_formato, prioridad)
-        binding.txtPrioridadSeleccionada.setTextColor(colorDePrioridad(prioridad))
+        viewModel.seleccionarPrioridad(prioridad)
+        mostrarPrioridadSeleccionada()
+    }
+
+    /** Dibuja la prioridad guardada en el ViewModel (o el texto inicial si no hay ninguna). */
+    private fun mostrarPrioridadSeleccionada() {
+        val prioridad = viewModel.prioridadSeleccionada
+        if (prioridad == null) {
+            binding.txtPrioridadSeleccionada.text = getString(R.string.prioridad_no_seleccionada)
+            binding.txtPrioridadSeleccionada.setTextColor(ContextCompat.getColor(this, R.color.gris_texto))
+        } else {
+            binding.txtPrioridadSeleccionada.text = getString(R.string.prioridad_seleccionada_formato, prioridad)
+            binding.txtPrioridadSeleccionada.setTextColor(colorDePrioridad(prioridad))
+        }
         actualizarTarjetasPrioridad()
+    }
+
+    /** Dibuja el mensaje del ultimo reporte guardado en el ViewModel. */
+    private fun mostrarMensajeReporte() {
+        val ultimo = viewModel.tituloUltimoReporte
+        binding.txtMensaje.text = if (ultimo == null) {
+            getString(R.string.mensaje_inicial)
+        } else {
+            getString(R.string.reporte_preparado, ultimo)
+        }
     }
 
     /** Resalta la tarjeta de prioridad actualmente seleccionada y atenua las demas. */
@@ -118,7 +133,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
 
         tarjetas.forEach { (nombre, tarjeta: MaterialCardView, etiqueta) ->
             tarjeta.strokeWidth = grosorBorde
-            if (nombre == prioridadSeleccionada) {
+            if (nombre == viewModel.prioridadSeleccionada) {
                 val color = colorDePrioridad(nombre)
                 tarjeta.setStrokeColor(color)
                 tarjeta.setCardBackgroundColor(color)
@@ -131,39 +146,34 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         }
     }
 
-    /** Valida el formulario, agrega la incidencia a la lista y actualiza el mensaje de estado. */
+    /**
+     * Valida lo que corresponde a la UI (los mensajes de error de cada campo)
+     * y delega en el ViewModel la creacion de la incidencia.
+     */
     private fun registrarIncidencia() {
-        val titulo = binding.edtTitulo.text?.toString()?.trim().orEmpty()
-        val descripcion = binding.edtDescripcion.text?.toString()?.trim().orEmpty()
-
-        if (titulo.isEmpty()) {
+        if (viewModel.titulo.trim().isEmpty()) {
             binding.inputLayoutTitulo.error = getString(R.string.error_titulo_vacio)
             return
         }
         binding.inputLayoutTitulo.error = null
 
-        if (descripcion.isEmpty()) {
+        if (viewModel.descripcion.trim().isEmpty()) {
             binding.inputLayoutDescripcion.error = getString(R.string.error_vacio)
             return
         }
         binding.inputLayoutDescripcion.error = null
 
-        val prioridad = prioridadSeleccionada
-        if (prioridad == null) {
+        if (viewModel.prioridadSeleccionada == null) {
             binding.txtPrioridadSeleccionada.text = getString(R.string.error_prioridad)
             binding.txtPrioridadSeleccionada.setTextColor(ContextCompat.getColor(this, R.color.prioridad_alta))
             return
         }
 
-        val marcaTiempo = formatoHora.format(Date())
-
-        incidencias.add(Incidencia(titulo, descripcion, prioridad, marcaTiempo))
-
-        // Retroalimentacion visible inmediata a partir del estado capturado.
-        binding.txtMensaje.text = getString(R.string.reporte_preparado, titulo)
+        if (viewModel.registrarIncidencia() == null) return
 
         binding.edtTitulo.setText("")
         binding.edtDescripcion.setText("")
+        mostrarMensajeReporte()
         actualizarPantalla()
 
         Snackbar.make(binding.root, R.string.msg_registrada, Snackbar.LENGTH_SHORT).show()
@@ -171,18 +181,15 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
 
     /** Borra todas las incidencias registradas y reinicia el contador, el mensaje y la prioridad elegida. */
     private fun limpiarRegistro() {
-        incidencias.clear()
+        viewModel.limpiar()
+
         binding.edtTitulo.setText("")
         binding.edtDescripcion.setText("")
         binding.inputLayoutTitulo.error = null
         binding.inputLayoutDescripcion.error = null
-        binding.txtMensaje.text = getString(R.string.mensaje_inicial)
 
-        prioridadSeleccionada = null
-        binding.txtPrioridadSeleccionada.text = getString(R.string.prioridad_no_seleccionada)
-        binding.txtPrioridadSeleccionada.setTextColor(ContextCompat.getColor(this, R.color.gris_texto))
-        actualizarTarjetasPrioridad()
-
+        mostrarMensajeReporte()
+        mostrarPrioridadSeleccionada()
         actualizarPantalla()
 
         Snackbar.make(binding.root, R.string.msg_limpiado, Snackbar.LENGTH_SHORT).show()
@@ -190,6 +197,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
 
     /** Refresca el contador y el listado que se muestran en pantalla. */
     private fun actualizarPantalla() {
+        val incidencias = viewModel.incidencias
         binding.txtContador.text = getString(R.string.contador_formato, incidencias.size)
 
         if (incidencias.isEmpty()) {

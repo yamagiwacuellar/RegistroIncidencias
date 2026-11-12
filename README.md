@@ -79,3 +79,12 @@ app/
 - Convención usada: en los callbacks de entrada (`onCreate`, `onRestart`, `onStart`, `onResume`) se registra **después** de `super`; en los de salida (`onPause`, `onStop`, `onDestroy`) se registra **antes** de `super`, de modo que el orden impreso refleje el orden real de la transición.
 - Los callbacks de sensores (registro en `onResume`, liberación en `onPause`) se mantienen intactos: la instrumentación no cambia el comportamiento del proyecto.
 
+### Semana 16 — Estado de pantalla con ViewModel
+
+- Se agregó `IncidenciaViewModel`, un `ViewModel` sencillo que concentra el estado de la pantalla: `titulo`, `descripcion`, `prioridadSeleccionada`, la lista de `incidencias` y el título del último reporte preparado.
+- Los eventos de la UI llaman a funciones del ViewModel: escribir (`doAfterTextChanged` → `actualizarTitulo` / `actualizarDescripcion`), tocar una tarjeta (`setOnClickListener` → `seleccionarPrioridad`), registrar (`registrarIncidencia`) y limpiar (`limpiar`).
+- `MainActivity` ya no guarda esos datos: los lee del ViewModel y se limita a dibujarlos. En `onCreate` la pantalla se reconstruye a partir del estado del ViewModel.
+- **Reparto del estado:** en el ViewModel vive el estado de la pantalla (lo que el usuario capturó y registró); en la UI quedan los mensajes de error de cada campo, el resaltado de las tarjetas y el scroll, que se recalculan a partir de ese estado.
+- **Prueba de rotación:** al girar el dispositivo, `MainActivity` se destruye y se vuelve a crear (ver la bitácora de Semana 14), pero el ViewModel sobrevive al cambio de configuración, por lo que el contador, el listado y la prioridad elegida siguen ahí. Antes de este cambio esos datos se perdían.
+- **Nuevas dependencias:** `androidx.lifecycle:lifecycle-viewmodel-ktx` 2.8.7 y `androidx.activity:activity-ktx` 1.9.3 (declaradas en `gradle/libs.versions.toml`).
+
