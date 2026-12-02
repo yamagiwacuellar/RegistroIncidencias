@@ -1,23 +1,22 @@
 package com.example.registroincidencias
 
-import androidx.lifecycle.ViewModel
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
 /** Modelo simple de datos de una incidencia. */
-data class Incidencia(
-    val titulo: String,
-    val descripcion: String,
-    val prioridad: String,
-    val marcaTiempo: String
-)
-
 /**
  * Contenedor del estado de la pantalla de registro.
  *
  * Guarda los datos que el usuario va capturando (titulo, descripcion y
- * prioridad), la lista de incidencias registradas en la sesion y el titulo
+ * prioridad), la lista persistida de incidencias y el titulo
  * del ultimo reporte preparado. Al vivir en un ViewModel, este estado
  * sobrevive a los cambios de configuracion (por ejemplo una rotacion),
  * donde la Activity se destruye y se vuelve a crear.
@@ -26,7 +25,9 @@ data class Incidencia(
  * de los campos, el resaltado de las tarjetas o el scroll. Eso pertenece a
  * la UI y se reconstruye a partir de los datos de este ViewModel.
  */
-class IncidenciaViewModel : ViewModel() {
+class IncidenciaViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val incidenciaDao = AppDatabase.obtener(application).incidenciaDao()
 
     /** Formato de hora usado para marcar cada incidencia. */
     private val formatoHora = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault())
@@ -47,10 +48,9 @@ class IncidenciaViewModel : ViewModel() {
     var tituloUltimoReporte: String? = null
         private set
 
-    private val _incidencias = mutableListOf<Incidencia>()
-
-    /** Lista de solo lectura con las incidencias registradas en la sesion. */
-    val incidencias: List<Incidencia> get() = _incidencias
+    /** Lista recuperada continuamente de Room y conservada entre ejecuciones. */
+    val incidencias: StateFlow<List<Incidencia>> = incidenciaDao.listar()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     // --- Eventos de la UI que modifican el estado ---
 
@@ -67,17 +67,17 @@ class IncidenciaViewModel : ViewModel() {
     }
 
     /**
-     * Registra una nueva incidencia con los datos actuales y limpia los
-     * campos de texto. Devuelve la incidencia creada, o null si falta algun
-     * dato obligatorio.
+     * Inserta una incidencia con los datos actuales y avisa el resultado.
+     * Si el guardado funciona, limpia los campos de texto.
      */
-    fun registrarIncidencia(): Incidencia? {
+    fun registrarIncidencia(onResultado: (Boolean) -> Unit) {
         val tituloLimpio = titulo.trim()
         val descripcionLimpia = descripcion.trim()
         val prioridad = prioridadSeleccionada
 
         if (tituloLimpio.isEmpty() || descripcionLimpia.isEmpty() || prioridad == null) {
-            return null
+            onResultado(false)
+            return
         }
 
         val incidencia = Incidencia(
@@ -87,18 +87,21 @@ class IncidenciaViewModel : ViewModel() {
             marcaTiempo = formatoHora.format(Date())
         )
 
-        _incidencias.add(incidencia)
-        tituloUltimoReporte = tituloLimpio
-
-        titulo = ""
-        descripcion = ""
-
-        return incidencia
+        viewModelScope.launch {
+            runCatching { incidenciaDao.insertar(incidencia) }
+                .onSuccess {
+                    tituloUltimoReporte = tituloLimpio
+                    titulo = ""
+                    descripcion = ""
+                    onResultado(true)
+                }
+                .onFailure { onResultado(false) }
+        }
     }
 
     /** Vacia el registro y devuelve el estado a su valor inicial. */
     fun limpiar() {
-        _incidencias.clear()
+        viewModelScope.launch { incidenciaDao.eliminarTodas() }
         titulo = ""
         descripcion = ""
         prioridadSeleccionada = null

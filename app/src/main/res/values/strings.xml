@@ -16,6 +16,7 @@
     <string name="error_titulo_vacio">Escribe un título antes de crear el reporte.</string>
     <string name="error_vacio">Escribe una descripcion antes de registrar.</string>
     <string name="msg_registrada">Incidencia registrada correctamente</string>
+    <string name="msg_error_guardado">No se pudo guardar la incidencia. Inténtalo de nuevo.</string>
     <string name="msg_limpiado">Registro vaciado</string>
     <string name="desc_icono">Icono de incidencia</string>
     <string name="mensaje_inicial">Aún no hay reporte creado</string>

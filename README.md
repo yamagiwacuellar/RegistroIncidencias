@@ -88,3 +88,12 @@ app/
 - **Prueba de rotación:** al girar el dispositivo, `MainActivity` se destruye y se vuelve a crear (ver la bitácora de Semana 14), pero el ViewModel sobrevive al cambio de configuración, por lo que el contador, el listado y la prioridad elegida siguen ahí. Antes de este cambio esos datos se perdían.
 - **Nuevas dependencias:** `androidx.lifecycle:lifecycle-viewmodel-ktx` 2.8.7 y `androidx.activity:activity-ktx` 1.9.3 (declaradas en `gradle/libs.versions.toml`).
 
+### Semana 18 — Persistencia local con Room
+
+- La entidad `Incidencia` guarda id autogenerado, título, descripción, prioridad y marca de tiempo en SQLite mediante Room 2.6.1, compatible con Kotlin 1.9.24.
+- `IncidenciaDao` inserta en una corrutina y publica el listado como `Flow`; `AppDatabase` crea una única instancia con el contexto de aplicación.
+- `IncidenciaViewModel` coordina la inserción con `viewModelScope` y expone el flujo como `StateFlow`. `MainActivity` lo observa con el ciclo de vida para actualizar el contador y la lista.
+- Se exporta el esquema en `app/schemas/com.example.registroincidencias.AppDatabase/1.json` para conservar la definición de la base.
+- **Verificación:** `gradlew.bat assembleDebug` completó correctamente. En el AVD Pixel 8 Pro se guardó “Corte_de_red”, se forzó la detención, se reabrió la app y el contador/listado recuperó la incidencia.
+- **Evidencias:** capturas reales y conclusión de 80–120 palabras en [`docs/evidencias/Evidencias_Semana_18.docx`](docs/evidencias/Evidencias_Semana_18.docx).
+

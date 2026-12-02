@@ -17,10 +17,14 @@ import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.widget.doAfterTextChanged
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.snackbar.Snackbar
 import com.example.registroincidencias.databinding.ActivityMainBinding
 import java.util.Locale
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.sqrt
 
@@ -30,7 +34,7 @@ import kotlin.math.sqrt
  * Permite escribir el titulo y la descripcion de una incidencia (con un
  * teclado contextual: capitalizacion automatica y acciones IME "Siguiente"
  * / "Listo"), elegir la prioridad mediante una interaccion tactil de
- * tarjetas seleccionables, y registrarla en una lista en memoria. Al
+ * tarjetas seleccionables, y guardarla localmente con Room. Al
  * registrar, la pantalla reacciona de inmediato mostrando un mensaje de
  * retroalimentacion ("Reporte preparado: <titulo>"), ademas de actualizar
  * el contador y el listado con el nuevo estado.
@@ -65,7 +69,12 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         binding.edtDescripcion.setText(viewModel.descripcion)
         mostrarPrioridadSeleccionada()
         mostrarMensajeReporte()
-        actualizarPantalla()
+
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                viewModel.incidencias.collect { incidencias -> actualizarPantalla(incidencias) }
+            }
+        }
 
         // Evento de escritura: cada cambio de texto actualiza el ViewModel.
         binding.edtTitulo.doAfterTextChanged { viewModel.actualizarTitulo(it?.toString().orEmpty()) }
@@ -169,14 +178,17 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             return
         }
 
-        if (viewModel.registrarIncidencia() == null) return
-
-        binding.edtTitulo.setText("")
-        binding.edtDescripcion.setText("")
-        mostrarMensajeReporte()
-        actualizarPantalla()
-
-        Snackbar.make(binding.root, R.string.msg_registrada, Snackbar.LENGTH_SHORT).show()
+        viewModel.registrarIncidencia resultado@{ guardada ->
+            if (isFinishing || isDestroyed) return@resultado
+            if (guardada) {
+                binding.edtTitulo.setText("")
+                binding.edtDescripcion.setText("")
+                mostrarMensajeReporte()
+                Snackbar.make(binding.root, R.string.msg_registrada, Snackbar.LENGTH_SHORT).show()
+            } else {
+                Snackbar.make(binding.root, R.string.msg_error_guardado, Snackbar.LENGTH_LONG).show()
+            }
+        }
     }
 
     /** Borra todas las incidencias registradas y reinicia el contador, el mensaje y la prioridad elegida. */
@@ -190,14 +202,11 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
 
         mostrarMensajeReporte()
         mostrarPrioridadSeleccionada()
-        actualizarPantalla()
-
         Snackbar.make(binding.root, R.string.msg_limpiado, Snackbar.LENGTH_SHORT).show()
     }
 
-    /** Refresca el contador y el listado que se muestran en pantalla. */
-    private fun actualizarPantalla() {
-        val incidencias = viewModel.incidencias
+    /** Refresca el contador y el listado que Room ha recuperado. */
+    private fun actualizarPantalla(incidencias: List<Incidencia>) {
         binding.txtContador.text = getString(R.string.contador_formato, incidencias.size)
 
         if (incidencias.isEmpty()) {
